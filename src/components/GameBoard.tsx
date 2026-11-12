@@ -26,9 +26,10 @@ export function GameBoard({ board, selected, targets, onCellClick }: GameBoardPr
         const isSelected = sameCoordinate(selected, coordinate)
         const isPeg = state === CellState.PEG
         const isEmpty = state === CellState.EMPTY
+        const isClickable = state !== CellState.INVALID && (isPeg || isTarget)
         return (
           <button
-            className={`relative grid aspect-square min-w-0 place-items-center rounded-full border-0 p-0 ${state === CellState.INVALID ? 'invisible' : ''} ${state === CellState.EMPTY ? 'bg-[#29496d]' : ''} ${state === CellState.PEG ? 'bg-[#12345c]' : ''} ${isSelected ? 'outline outline-2 outline-offset-[-4px] outline-white' : ''} ${isTarget ? 'bg-white' : ''}`}
+            className={`relative grid aspect-square min-w-0 place-items-center rounded-full border-0 p-0 ${state === CellState.INVALID ? 'invisible' : ''} ${state === CellState.EMPTY ? 'bg-[#29496d]' : ''} ${state === CellState.PEG ? 'bg-[#12345c]' : ''} ${isSelected ? 'outline outline-2 outline-offset-[-4px] outline-white' : ''} ${isTarget ? 'bg-white' : ''} ${isClickable ? 'cursor-pointer' : 'cursor-default'}`}
             style={isHexagon ? { transform: `translateX(${(rowIndex - board.center) * 50}%)` } : undefined}
             key={`${rowIndex}-${columnIndex}`}
             type="button"

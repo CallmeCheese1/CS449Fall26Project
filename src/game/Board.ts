@@ -20,14 +20,18 @@ export abstract class Board {
   protected readonly grid: CellState[][]
   private pegCount: number
 
-  public constructor(size: number) {
+  public constructor(size: number, initialGrid?: CellState[][]) {
     Board.validateSize(size)
     this.size = size
     this.grid = Array.from({ length: size }, () =>
       Array<CellState>(size).fill(CellState.INVALID),
     )
     this.pegCount = 0
-    this.generateGrid()
+    if (initialGrid) {
+      this.loadGrid(initialGrid)
+    } else {
+      this.generateGrid()
+    }
   }
 
   public static validateSize(size: number): void {
@@ -37,6 +41,71 @@ export abstract class Board {
   }
 
   protected abstract isValidCell(row: number, column: number): boolean
+
+  public loadGrid(customGrid: CellState[][]): void {
+    if (!Array.isArray(customGrid) || customGrid.length !== this.size) {
+      throw new Error(`Grid size mismatch: expected ${this.size}, got ${customGrid?.length}`)
+    }
+    let count = 0
+    for (let row = 0; row < this.size; row += 1) {
+      const rowData = customGrid[row]
+      if (!Array.isArray(rowData) || rowData.length !== this.size) {
+        throw new Error(`Row ${row} length mismatch: expected ${this.size}, got ${rowData?.length}`)
+      }
+      for (let column = 0; column < this.size; column += 1) {
+        if (!this.isValidCell(row, column)) {
+          this.grid[row][column] = CellState.INVALID
+        } else {
+          const state = rowData[column] === CellState.PEG ? CellState.PEG : CellState.EMPTY
+          this.grid[row][column] = state
+          if (state === CellState.PEG) {
+            count += 1
+          }
+        }
+      }
+    }
+    this.pegCount = count
+  }
+
+  public randomize(rng: () => number = Math.random): void {
+    let count = 0
+    const validCoords: Coordinate[] = []
+
+    for (let row = 0; row < this.size; row += 1) {
+      for (let column = 0; column < this.size; column += 1) {
+        if (!this.isValidCell(row, column)) {
+          this.grid[row][column] = CellState.INVALID
+        } else {
+          validCoords.push({ row, column })
+        }
+      }
+    }
+
+    if (validCoords.length === 0) {
+      this.pegCount = 0
+      return
+    }
+
+    for (const { row, column } of validCoords) {
+      const state = rng() < 0.5 ? CellState.PEG : CellState.EMPTY
+      this.grid[row][column] = state
+      if (state === CellState.PEG) {
+        count += 1
+      }
+    }
+
+    if (count === 0) {
+      const pick = validCoords[Math.floor(rng() * validCoords.length)]
+      this.grid[pick.row][pick.column] = CellState.PEG
+      count = 1
+    } else if (count === validCoords.length && validCoords.length > 1) {
+      const pick = validCoords[Math.floor(rng() * validCoords.length)]
+      this.grid[pick.row][pick.column] = CellState.EMPTY
+      count -= 1
+    }
+
+    this.pegCount = count
+  }
 
   protected generateGrid(): void {
     const center = this.center
