@@ -7,6 +7,7 @@ interface GameStatePanelProps {
   isReplay?: boolean
   replayStep?: number
   replayTotal?: number
+  replayLastStepType?: 'move' | 'randomize' | null
 }
 
 export function GameStatePanel({
@@ -16,8 +17,9 @@ export function GameStatePanel({
   isReplay = false,
   replayStep = 0,
   replayTotal = 0,
+  replayLastStepType = null,
 }: GameStatePanelProps) {
-  const movesCount = isReplay ? replayStep : game.getHistory().length
+  const movesCount = isReplay ? replayStep : game.moveCount
 
   return (
     <aside className="border-l border-[#1e3a5f] pl-5 lg:pl-7">
@@ -36,8 +38,10 @@ export function GameStatePanel({
       <p className="mt-3 text-sm font-semibold text-white">
         {isReplay
           ? replayStep === replayTotal
-            ? 'End of recorded moves.'
-            : `Showing move ${replayStep} of ${replayTotal}.`
+            ? 'End of recorded steps.'
+            : replayLastStepType === 'randomize'
+              ? `Board randomized at step ${replayStep} of ${replayTotal}.`
+              : `Showing step ${replayStep} of ${replayTotal}.`
           : isOver
             ? 'No more valid jumps.'
             : hasSelectedPeg

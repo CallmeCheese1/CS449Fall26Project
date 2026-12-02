@@ -4,6 +4,7 @@ import {
   Game,
   GameReplay,
   GameStatus,
+  RecordingStatus,
   type BoardType,
   type Coordinate,
 } from './game'
@@ -108,14 +109,19 @@ function App() {
   }
 
   const handleSaveGame = () => {
-    const recordText = game.exportRecord()
-    const blob = new Blob([recordText], { type: 'text/plain;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `peg-solitaire-${game.boardType}-${game.board.size}-${Date.now()}.txt`
-    anchor.click()
-    URL.revokeObjectURL(url)
+    if (game.recordingStatus === RecordingStatus.NOT_STARTED) return
+    try {
+      const recordText = game.exportRecord()
+      const blob = new Blob([recordText], { type: 'text/plain;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `peg-solitaire-${game.boardType}-${game.board.size}-${Date.now()}.txt`
+      anchor.click()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to save recorded game.')
+    }
   }
 
   const handleLoadGame = (file: File) => {
@@ -200,6 +206,7 @@ function App() {
               isValidSize={isValidSize}
               isAutoPlaying={isAutoPlaying}
               isGameOver={isOver}
+              recordingStatus={game.recordingStatus}
               errorMessage={errorMessage}
               onSizeChange={setSize}
               onBoardTypeChange={setBoardType}
@@ -229,6 +236,7 @@ function App() {
             isReplay={isReplayMode}
             replayStep={replay?.currentStep}
             replayTotal={replay?.totalSteps}
+            replayLastStepType={replay?.lastAppliedStep?.type ?? null}
           />
         </section>
       </div>

@@ -1,18 +1,52 @@
-import type { BoardType, CellState, Coordinate } from './index'
-import { Game } from './Game'
+import { CellState, type Coordinate } from './Board'
+import { Game, type BoardType } from './Game'
 
 export interface RecordedMove {
+  type: 'move'
   from: Coordinate
   to: Coordinate
 }
+
+export interface RecordedRandomize {
+  type: 'randomize'
+  grid: CellState[][]
+}
+
+export type RecordedStep = RecordedMove | RecordedRandomize
 
 export interface GameRecord {
   version: number
   boardType: BoardType
   boardSize: number
   initialGrid: CellState[][]
-  moves: RecordedMove[]
+  moves: RecordedStep[]
   date?: string
+}
+
+function isValidCellState(value: unknown): value is CellState {
+  return (
+    value === CellState.INVALID ||
+    value === CellState.EMPTY ||
+    value === CellState.PEG
+  )
+}
+
+function cloneGrid(grid: CellState[][]): CellState[][] {
+  return grid.map((row) => [...row])
+}
+
+function cloneStep(step: RecordedStep): RecordedStep {
+  if (step.type === 'move') {
+    return {
+      type: 'move',
+      from: { ...step.from },
+      to: { ...step.to },
+    }
+  }
+  return {
+    type: 'randomize',
+    grid: cloneGrid(step.grid),
+  }
 }
 
 export class GameReplay {
@@ -50,17 +84,16 @@ export class GameReplay {
     return this.stepIndex === this.record.moves.length
   }
 
+  public get lastAppliedStep(): RecordedStep | null {
+    return this.stepIndex > 0 ? cloneStep(this.record.moves[this.stepIndex - 1]) : null
+  }
+
   public stepForward(): boolean {
     if (this.isAtEnd) {
       return false
     }
-    const move = this.record.moves[this.stepIndex]
-    const success = this.activeGame.move(move.from, move.to)
-    if (!success) {
-      throw new Error(
-        `Corrupted replay: move ${this.stepIndex + 1} from (${move.from.row}, ${move.from.column}) to (${move.to.row}, ${move.to.column}) is illegal.`,
-      )
-    }
+    const step = this.record.moves[this.stepIndex]
+    this.applyStep(this.activeGame, step, this.stepIndex)
     this.stepIndex += 1
     return true
   }
@@ -82,17 +115,29 @@ export class GameReplay {
     }
     const newGame = this.createNewGame()
     for (let i = 0; i < targetStep; i += 1) {
-      const move = this.record.moves[i]
-      const ok = newGame.move(move.from, move.to)
-      if (!ok) {
-        throw new Error(
-          `Corrupted replay: move ${i + 1} from (${move.from.row}, ${move.from.column}) to (${move.to.row}, ${move.to.column}) is illegal.`,
-        )
-      }
+      this.applyStep(newGame, this.record.moves[i], i)
     }
     this.activeGame = newGame
     this.stepIndex = targetStep
     return true
+  }
+
+  private applyStep(game: Game, step: RecordedStep, index: number): void {
+    if (step.type === 'move') {
+      const success = game.move(step.from, step.to)
+      if (!success) {
+        throw new Error(
+          `Corrupted replay: move ${index + 1} from (${step.from.row}, ${step.from.column}) to (${step.to.row}, ${step.to.column}) is illegal.`,
+        )
+      }
+      return
+    }
+    const success = game.applyRecordedRandomize(step.grid)
+    if (!success) {
+      throw new Error(
+        `Corrupted replay: randomize step ${index + 1} cannot be applied in the current game state.`,
+      )
+    }
   }
 
   private createNewGame(): Game {
@@ -132,32 +177,84 @@ export class GameReplay {
     ) {
       throw new Error(`Invalid board size in record: ${rec.boardSize}`)
     }
-    if (!Array.isArray(rec.initialGrid) || rec.initialGrid.length !== rec.boardSize) {
+    const boardSize = rec.boardSize as number
+    if (!Array.isArray(rec.initialGrid) || rec.initialGrid.length !== boardSize) {
       throw new Error('Invalid initial grid dimensions in record.')
     }
-    for (let r = 0; r < (rec.boardSize as number); r += 1) {
-      if (!Array.isArray(rec.initialGrid[r]) || rec.initialGrid[r].length !== rec.boardSize) {
+    for (let r = 0; r < boardSize; r += 1) {
+      const row = rec.initialGrid[r]
+      if (!Array.isArray(row) || row.length !== boardSize) {
         throw new Error(`Invalid initial grid row ${r} in record.`)
+      }
+      for (let c = 0; c < boardSize; c += 1) {
+        if (!isValidCellState(row[c])) {
+          throw new Error(`Invalid initial grid cell at (${r}, ${c}) in record.`)
+        }
       }
     }
     if (!Array.isArray(rec.moves)) {
       throw new Error('Invalid moves array in record.')
     }
+
+    const normalizedMoves: RecordedStep[] = []
     for (let i = 0; i < rec.moves.length; i += 1) {
-      const m = rec.moves[i]
-      if (
-        !m ||
-        !m.from ||
-        !m.to ||
-        typeof m.from.row !== 'number' ||
-        typeof m.from.column !== 'number' ||
-        typeof m.to.row !== 'number' ||
-        typeof m.to.column !== 'number'
-      ) {
+      const m = rec.moves[i] as unknown
+      if (!m || typeof m !== 'object') {
         throw new Error(`Invalid move entry at index ${i} in record.`)
+      }
+      const stepType = (m as { type?: unknown }).type
+      if (stepType === 'randomize') {
+        const grid = (m as { grid?: unknown }).grid
+        if (!Array.isArray(grid) || grid.length !== boardSize) {
+          throw new Error(`Invalid randomize entry at index ${i} in record.`)
+        }
+        for (let r = 0; r < boardSize; r += 1) {
+          const row = grid[r]
+          if (!Array.isArray(row) || row.length !== boardSize) {
+            throw new Error(`Invalid randomize entry at index ${i} in record.`)
+          }
+          for (let c = 0; c < boardSize; c += 1) {
+            if (!isValidCellState(row[c])) {
+              throw new Error(`Invalid randomize entry at index ${i} in record.`)
+            }
+          }
+        }
+        normalizedMoves.push({
+          type: 'randomize',
+          grid: cloneGrid(grid as CellState[][]),
+        })
+      } else if (stepType === undefined || stepType === 'move') {
+        const moveCandidate = m as {
+          from?: { row?: unknown; column?: unknown }
+          to?: { row?: unknown; column?: unknown }
+        }
+        if (
+          !moveCandidate.from ||
+          !moveCandidate.to ||
+          typeof moveCandidate.from.row !== 'number' ||
+          typeof moveCandidate.from.column !== 'number' ||
+          typeof moveCandidate.to.row !== 'number' ||
+          typeof moveCandidate.to.column !== 'number'
+        ) {
+          throw new Error(`Invalid move entry at index ${i} in record.`)
+        }
+        normalizedMoves.push({
+          type: 'move',
+          from: { row: moveCandidate.from.row, column: moveCandidate.from.column },
+          to: { row: moveCandidate.to.row, column: moveCandidate.to.column },
+        })
+      } else {
+        throw new Error(`Invalid step type at index ${i} in record.`)
       }
     }
 
-    return rec as GameRecord
+    return {
+      version: rec.version,
+      boardType: rec.boardType,
+      boardSize,
+      initialGrid: cloneGrid(rec.initialGrid),
+      moves: normalizedMoves,
+      ...(rec.date !== undefined ? { date: rec.date } : {}),
+    }
   }
 }

@@ -37,8 +37,11 @@ describe('Autoplay & Automated Game User Stories', () => {
 
       const history = game.getHistory()
       expect(history.length).toBe(1)
-      expect(history[0].from).toEqual(firstMove.from)
-      expect(history[0].to).toEqual(firstMove.to)
+      expect(history[0].type).toBe('move')
+      if (history[0].type === 'move') {
+        expect(history[0].from).toEqual(firstMove.from)
+        expect(history[0].to).toEqual(firstMove.to)
+      }
     })
   })
 

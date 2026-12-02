@@ -2,7 +2,7 @@ import { Board, CellState, type Coordinate, type Move } from './Board'
 import { DiamondBoard } from './DiamondBoard'
 import { EnglishBoard } from './EnglishBoard'
 import { HexagonBoard } from './HexagonBoard'
-import type { GameRecord, RecordedMove } from './GameReplay'
+import type { GameRecord, RecordedStep } from './GameReplay'
 
 export type BoardType = 'english' | 'hexagon' | 'diamond'
 
@@ -11,13 +11,20 @@ export enum GameStatus {
   GAME_OVER = 'GAME_OVER',
 }
 
+export enum RecordingStatus {
+  NOT_STARTED = 'NOT_STARTED',
+  RECORDING = 'RECORDING',
+  ENDED = 'ENDED',
+}
+
 export type Rating = 'Outstanding' | 'Very Good' | 'Good' | 'Average'
 
 export class Game {
   public readonly board: Board
   public readonly boardType: BoardType
   private initialGridSnapshot: CellState[][]
-  private moveHistory: RecordedMove[]
+  private history: RecordedStep[]
+  private recordingState: RecordingStatus
   private status: GameStatus
   private rating: Rating | null
 
@@ -34,7 +41,8 @@ export class Game {
       this.boardType = Game.resolveBoardType(sizeOrBoard)
     }
     this.initialGridSnapshot = initialGrid ? initialGrid.map((row) => [...row]) : this.board.getGrid()
-    this.moveHistory = []
+    this.history = []
+    this.recordingState = RecordingStatus.NOT_STARTED
     this.status = GameStatus.IN_PROGRESS
     this.rating = null
     this.updateStatus()
@@ -44,19 +52,35 @@ export class Game {
     return this.status
   }
 
+  public get recordingStatus(): RecordingStatus {
+    return this.recordingState
+  }
+
   public get finalRating(): Rating | null {
     return this.rating
+  }
+
+  public get moveCount(): number {
+    return this.history.filter((step) => step.type === 'move').length
   }
 
   public getInitialGrid(): CellState[][] {
     return this.initialGridSnapshot.map((row) => [...row])
   }
 
-  public getHistory(): RecordedMove[] {
-    return this.moveHistory.map((m) => ({
-      from: { ...m.from },
-      to: { ...m.to },
-    }))
+  public getHistory(): RecordedStep[] {
+    return this.history.map((step) =>
+      step.type === 'move'
+        ? {
+            type: 'move',
+            from: { ...step.from },
+            to: { ...step.to },
+          }
+        : {
+            type: 'randomize',
+            grid: step.grid.map((row) => [...row]),
+          },
+    )
   }
 
   public move(from: Coordinate, to: Coordinate): boolean {
@@ -65,7 +89,11 @@ export class Game {
     }
     const moved = this.board.executeMove(from, to)
     if (moved) {
-      this.moveHistory.push({
+      if (this.recordingState === RecordingStatus.NOT_STARTED) {
+        this.recordingState = RecordingStatus.RECORDING
+      }
+      this.history.push({
+        type: 'move',
         from: { row: from.row, column: from.column },
         to: { row: to.row, column: to.column },
       })
@@ -92,19 +120,44 @@ export class Game {
 
   public randomizeBoard(rng?: () => number): void {
     this.board.randomize(rng)
+    if (this.recordingState === RecordingStatus.RECORDING && this.status === GameStatus.IN_PROGRESS) {
+      this.history.push({
+        type: 'randomize',
+        grid: this.board.getGrid(),
+      })
+      this.updateStatus()
+      return
+    }
     this.initialGridSnapshot = this.board.getGrid()
-    this.moveHistory = []
+    this.history = []
+    this.recordingState = RecordingStatus.NOT_STARTED
     this.status = GameStatus.IN_PROGRESS
     this.rating = null
     this.updateStatus()
   }
 
+  public applyRecordedRandomize(grid: CellState[][]): boolean {
+    if (this.status === GameStatus.GAME_OVER || this.recordingState !== RecordingStatus.RECORDING) {
+      return false
+    }
+    this.board.loadGrid(grid)
+    this.history.push({
+      type: 'randomize',
+      grid: this.board.getGrid(),
+    })
+    this.updateStatus()
+    return true
+  }
+
   public exportRecord(): string {
+    if (this.recordingState === RecordingStatus.NOT_STARTED) {
+      throw new Error('Cannot export a game before the first move has been made.')
+    }
     const record: GameRecord = {
       version: 1,
       boardType: this.boardType,
       boardSize: this.board.size,
-      initialGrid: this.initialGridSnapshot,
+      initialGrid: this.getInitialGrid(),
       moves: this.getHistory(),
       date: new Date().toISOString(),
     }
@@ -115,6 +168,9 @@ export class Game {
     if (this.board.getAvailableMoves().length === 0) {
       this.status = GameStatus.GAME_OVER
       this.rating = Game.ratingFor(this.board.remainingPegs)
+      if (this.recordingState === RecordingStatus.RECORDING) {
+        this.recordingState = RecordingStatus.ENDED
+      }
     }
   }
 

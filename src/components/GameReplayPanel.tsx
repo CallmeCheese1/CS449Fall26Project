@@ -40,7 +40,7 @@ export function GameReplayPanel({
 
       <div className="rounded-md border border-[#1e3a5f] bg-[#0c1e36] p-2.5">
         <div className="flex items-baseline justify-between">
-          <span className="font-mono text-[10px] text-[#7690ae]">MOVE PROGRESS</span>
+          <span className="font-mono text-[10px] text-[#7690ae]">STEP PROGRESS</span>
           <span className="font-mono text-xs font-bold text-white">
             {currentStep} / {totalSteps}
           </span>
@@ -60,7 +60,7 @@ export function GameReplayPanel({
           onClick={onStepBackward}
           disabled={isAtStart || isAutoReplaying}
         >
-          ◀ Prev move
+          ◀ Prev step
         </button>
         <button
           className="cursor-pointer rounded-md border border-[#28517f] bg-[#102844] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#18395f] disabled:cursor-not-allowed disabled:opacity-40"
@@ -68,7 +68,7 @@ export function GameReplayPanel({
           onClick={onStepForward}
           disabled={isAtEnd || isAutoReplaying}
         >
-          Next move ▶
+          Next step ▶
         </button>
       </div>
 

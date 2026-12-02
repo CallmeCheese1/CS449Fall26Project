@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import type { BoardType } from '../game'
+import { RecordingStatus, type BoardType } from '../game'
 
 interface GameSetupPanelProps {
   size: string
@@ -7,6 +7,7 @@ interface GameSetupPanelProps {
   isValidSize: boolean
   isAutoPlaying: boolean
   isGameOver: boolean
+  recordingStatus: RecordingStatus
   errorMessage: string | null
   onSizeChange: (size: string) => void
   onBoardTypeChange: (boardType: BoardType) => void
@@ -31,6 +32,7 @@ export function GameSetupPanel({
   isValidSize,
   isAutoPlaying,
   isGameOver,
+  recordingStatus,
   errorMessage,
   onSizeChange,
   onBoardTypeChange,
@@ -144,15 +146,24 @@ export function GameSetupPanel({
       </div>
 
       <div className="border-t border-[#1e3a5f] pt-3">
-        <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#60a5fa]">
-          Recording & Replay
-        </p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#60a5fa]">
+            Recording & Replay
+          </p>
+          <span className="font-mono text-[9px] font-semibold text-[#93c5fd]">
+            {recordingStatus === RecordingStatus.NOT_STARTED
+              ? 'Starts on first move'
+              : recordingStatus === RecordingStatus.RECORDING
+                ? 'Recording active'
+                : 'Recording complete'}
+          </span>
+        </div>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
             className="flex h-9 cursor-pointer items-center justify-center rounded-md bg-[#2563eb] px-2 text-center text-xs font-bold text-white transition hover:bg-[#3b82f6] disabled:cursor-not-allowed disabled:opacity-50"
             type="button"
             onClick={onSaveGame}
-            disabled={isAutoPlaying}
+            disabled={isAutoPlaying || recordingStatus === RecordingStatus.NOT_STARTED}
           >
             Save (.txt)
           </button>

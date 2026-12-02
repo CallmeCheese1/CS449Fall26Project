@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { CellState, DiamondBoard, EnglishBoard, Game, GameStatus, HexagonBoard } from './index'
+import {
+  CellState,
+  DiamondBoard,
+  EnglishBoard,
+  Game,
+  GameStatus,
+  HexagonBoard,
+  RecordingStatus,
+} from './index'
 
 describe('User Story: Randomizing the state of the board during a manual game', () => {
   it('AC 1.1: preserves invalid geometry cells when randomizing English, Diamond, and Hexagon boards', () => {
@@ -90,22 +98,113 @@ describe('User Story: Randomizing the state of the board during a manual game', 
     expect(found).toBe(true)
   })
 
-  it('AC 1.5: deterministic RNG accurately populates cells and resets move history', () => {
+  it('AC 1.5: randomizing on a fresh board resets initial snapshot and keeps recording NOT_STARTED', () => {
     const game = new Game(7, 'english')
-    // Make a move first
-    const moves = game.board.getAvailableMoves()
-    game.move(moves[0].from, moves[0].to)
-    expect(game.getHistory().length).toBe(1)
+    const originalSnapshot = game.getInitialGrid()
 
-    // Alternate pegs and empty
-    let flip = 0
-    const alternatingRng = () => {
-      flip = 1 - flip
-      return flip === 1 ? 0.1 : 0.9
+    let step = 0
+    const playableRng = () => {
+      const value = step % 3 !== 2 ? 0.1 : 0.9
+      step += 1
+      return value
     }
 
-    game.randomizeBoard(alternatingRng)
+    game.randomizeBoard(playableRng)
     expect(game.getHistory().length).toBe(0)
+    expect(game.moveCount).toBe(0)
+    expect(game.recordingStatus).toBe(RecordingStatus.NOT_STARTED)
+    expect(game.getInitialGrid()).toEqual(game.board.getGrid())
+    expect(game.getInitialGrid()).not.toEqual(originalSnapshot)
     expect(game.board.remainingPegs).toBeGreaterThan(0)
+  })
+
+  it('AC 1.6: randomizing during an ongoing game preserves initial snapshot, prior moves, and records randomize step', () => {
+    const game = new Game(7, 'english')
+    const startingSnapshot = game.getInitialGrid()
+
+    const firstMove = game.board.getAvailableMoves()[0]
+    expect(game.move(firstMove.from, firstMove.to)).toBe(true)
+    expect(game.recordingStatus).toBe(RecordingStatus.RECORDING)
+    expect(game.moveCount).toBe(1)
+
+    let step = 0
+    const playableRng = () => {
+      const value = step % 3 !== 2 ? 0.1 : 0.9
+      step += 1
+      return value
+    }
+
+    game.randomizeBoard(playableRng)
+    const randomizedGrid = game.board.getGrid()
+
+    expect(game.getInitialGrid()).toEqual(startingSnapshot)
+    expect(game.moveCount).toBe(1)
+    expect(game.getHistory().length).toBe(2)
+    expect(game.getHistory()[0]).toEqual({
+      type: 'move',
+      from: firstMove.from,
+      to: firstMove.to,
+    })
+    expect(game.getHistory()[1]).toEqual({
+      type: 'randomize',
+      grid: randomizedGrid,
+    })
+
+    const nextMoves = game.board.getAvailableMoves()
+    expect(nextMoves.length).toBeGreaterThan(0)
+    expect(game.move(nextMoves[0].from, nextMoves[0].to)).toBe(true)
+    expect(game.moveCount).toBe(2)
+    expect(game.getHistory().length).toBe(3)
+  })
+
+  it('AC 1.7: randomizing during an ongoing game into a 0-move board ends recording and preserves history', () => {
+    const game = new Game(7, 'english')
+    const firstMove = game.board.getAvailableMoves()[0]
+    expect(game.move(firstMove.from, firstMove.to)).toBe(true)
+
+    let callCount = 0
+    const sparseRng = () => {
+      callCount += 1
+      return callCount === 1 ? 0.1 : 0.9
+    }
+
+    game.randomizeBoard(sparseRng)
+
+    expect(game.gameStatus).toBe(GameStatus.GAME_OVER)
+    expect(game.finalRating).toBe('Outstanding')
+    expect(game.recordingStatus).toBe(RecordingStatus.ENDED)
+    expect(game.getHistory().length).toBe(2)
+    expect(game.getHistory()[0].type).toBe('move')
+    expect(game.getHistory()[1].type).toBe('randomize')
+  })
+
+  it('AC 1.8: randomizing after GAME_OVER starts a fresh unstarted board', () => {
+    const game = new Game(7, 'english')
+    const firstMove = game.board.getAvailableMoves()[0]
+    expect(game.move(firstMove.from, firstMove.to)).toBe(true)
+
+    let callCount = 0
+    const sparseRng = () => {
+      callCount += 1
+      return callCount === 1 ? 0.1 : 0.9
+    }
+    game.randomizeBoard(sparseRng)
+    expect(game.gameStatus).toBe(GameStatus.GAME_OVER)
+    expect(game.recordingStatus).toBe(RecordingStatus.ENDED)
+
+    let step = 0
+    const playableRng = () => {
+      const value = step % 3 !== 2 ? 0.1 : 0.9
+      step += 1
+      return value
+    }
+    game.randomizeBoard(playableRng)
+
+    expect(game.gameStatus).toBe(GameStatus.IN_PROGRESS)
+    expect(game.finalRating).toBeNull()
+    expect(game.recordingStatus).toBe(RecordingStatus.NOT_STARTED)
+    expect(game.getHistory().length).toBe(0)
+    expect(game.moveCount).toBe(0)
+    expect(game.getInitialGrid()).toEqual(game.board.getGrid())
   })
 })
